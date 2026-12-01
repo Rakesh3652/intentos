@@ -15,4 +15,6 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     List<Payment> findByStatus(PaymentStatus status);
 
     List<Payment> findByStatusAndCreatedAtAfter(PaymentStatus status, LocalDateTime after);
+
+    List<Payment> findByCreatedAtBetween(LocalDateTime start, LocalDateTime end);
 }
