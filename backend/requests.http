@@ -1,0 +1,44 @@
+### 1. Support user: why did a payment fail
+POST http://localhost:8080/api/intent
+Content-Type: application/json
+
+{"text": "Why did order 1042 fail?", "userEmail": "support@novamart.in"}
+
+### 2. Viewer user: same question (should be BLOCKED)
+POST http://localhost:8080/api/intent
+Content-Type: application/json
+
+{"text": "Why did order 1042 fail?", "userEmail": "viewer@novamart.in"}
+
+### 3. Compare products
+POST http://localhost:8080/api/intent
+Content-Type: application/json
+
+{"text": "Compare the three Nova and Zephyr phones", "userEmail": "viewer@novamart.in"}
+
+### 4. Report
+POST http://localhost:8080/api/intent
+Content-Type: application/json
+
+{"text": "Prepare a sales report using last month's data", "userEmail": "admin@novamart.in"}
+
+### 5. Wrong order number (should FAIL and ask to check)
+POST http://localhost:8080/api/intent
+Content-Type: application/json
+
+{"text": "Why did order 9999 fail?", "userEmail": "support@novamart.in"}
+
+### 6. Vague goal (should ask a clarification question)
+POST http://localhost:8080/api/intent
+Content-Type: application/json
+
+{"text": "fix the payment", "userEmail": "support@novamart.in"}
+
+### 7. Support tries a refund (should be BLOCKED)
+POST http://localhost:8080/api/intent
+Content-Type: application/json
+
+{"text": "Refund order 1001", "userEmail": "support@novamart.in"}
+
+### 8. Action trail
+GET http://localhost:8080/api/intent/history
