@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --color-ink: #06060a;
+  --color-panel: #101018;
+  --color-panel-2: #14141d;
+  --color-line: #22222e;
+  --color-line-2: #2a2a38;
+  --color-muted: #a9a9bd;
+  --color-volt: #c8ff3d;
+  --color-volt-ink: #0b0f00;
+  --color-violet: #8b5cf6;
+  --color-warn: #ff9f43;
+}
+
+body {
+  @apply bg-ink text-white font-sans antialiased;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+@keyframes spin3d {
+  from { transform: rotateX(18deg) rotateY(0deg); }
+  to { transform: rotateX(18deg) rotateY(360deg); }
+}
+
+@keyframes flip {
+  0%, 35% { transform: rotateY(0deg); }
+  50%, 85% { transform: rotateY(180deg); }
+  100% { transform: rotateY(360deg); }
+}
+
+@keyframes pulse-soft {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+@keyframes floaty {
+  50% { transform: translateY(-8px); }
+}
+
+.core {
+  transform-style: preserve-3d;
+  animation: spin3d 12s linear infinite;
+}
+
+.core-fast {
+  animation-duration: 2s;
+}
+
+.flip {
+  transform-style: preserve-3d;
+  animation: flip 8s ease-in-out infinite;
+}
+
+.face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.live {
+  animation: pulse-soft 1.4s ease-in-out infinite;
+}
+
+.floaty {
+  animation: floaty 5s ease-in-out infinite;
+}
+
+.tilt {
+  transition: transform 0.35s ease, border-color 0.35s ease;
+}
+
+.tilt:hover {
+  transform: perspective(1000px) rotateX(3deg) rotateY(-4deg) translateY(-4px);
+  border-color: #3d3d52;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .core, .flip, .live, .floaty { animation: none; }
+  .tilt:hover { transform: none; }
+}
