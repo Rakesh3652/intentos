@@ -17,9 +17,11 @@ public class GroqClient {
 
     private final RestClient restClient;
     private final String model;
+    private final String answerModel;
 
     public GroqClient(@Value("${groq.api.key}") String apiKey,
-                      @Value("${groq.model}") String model) {
+                      @Value("${groq.model}") String model,
+                      @Value("${groq.answer-model}") String answerModel) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(5));
         factory.setReadTimeout(Duration.ofSeconds(30));
@@ -29,21 +31,27 @@ public class GroqClient {
                 .defaultHeader("Authorization", "Bearer " + apiKey)
                 .build();
         this.model = model;
+        this.answerModel = answerModel;
     }
 
     public Map<String, Object> chatJson(String systemPrompt, String userMessage) {
-        String content = chat(systemPrompt, userMessage, true).trim();
+        String content = call(model, systemPrompt, userMessage, true, 800).trim();
         if (content.startsWith("```")) {
             content = content.replaceAll("^```(json)?", "").replaceAll("```$", "").trim();
         }
         return JsonParserFactory.getJsonParser().parseMap(content);
     }
 
+    public String chatFast(String systemPrompt, String userMessage) {
+        return call(answerModel, systemPrompt, userMessage, false, 220);
+    }
+
     @SuppressWarnings("unchecked")
-    public String chat(String systemPrompt, String userMessage, boolean jsonMode) {
+    private String call(String modelName, String systemPrompt, String userMessage, boolean jsonMode, int maxTokens) {
         Map<String, Object> body = new HashMap<>();
-        body.put("model", model);
+        body.put("model", modelName);
         body.put("temperature", 0.1);
+        body.put("max_tokens", maxTokens);
         body.put("messages", List.of(
                 Map.of("role", "system", "content", systemPrompt),
                 Map.of("role", "user", "content", userMessage)

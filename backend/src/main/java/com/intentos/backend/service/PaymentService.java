@@ -15,7 +15,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -27,11 +26,10 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public List<PaymentDto> getPayments(PaymentStatus status) {
-        List<Payment> payments = status == null ? paymentRepository.findAll() : paymentRepository.findByStatus(status);
-        return payments.stream()
-                .sorted(Comparator.comparing(Payment::getCreatedAt).reversed())
-                .map(PaymentDto::from)
-                .toList();
+        List<Payment> payments = status == null
+                ? paymentRepository.findAllWithOrder()
+                : paymentRepository.findByStatusWithOrder(status);
+        return payments.stream().map(PaymentDto::from).toList();
     }
 
     @Transactional(readOnly = true)
@@ -46,11 +44,8 @@ public class PaymentService {
             throw new IllegalStateException(
                     "Payment for order " + orderNumber + " did not fail. Its status is " + payment.getStatus());
         }
-        long sameReason = paymentRepository
-                .findByStatusAndCreatedAtAfter(PaymentStatus.FAILED, LocalDateTime.now().minusDays(7))
-                .stream()
-                .filter(p -> payment.getFailureReason().equals(p.getFailureReason()))
-                .count();
+        long sameReason = paymentRepository.countSameFailures(
+                PaymentStatus.FAILED, payment.getFailureReason(), LocalDateTime.now().minusDays(7));
         return new InvestigationDto(
                 OrderDto.from(payment.getCustomerOrder()),
                 PaymentDto.from(payment),
@@ -75,7 +70,7 @@ public class PaymentService {
     }
 
     private Payment findPayment(Long orderNumber) {
-        return paymentRepository.findByCustomerOrderOrderNumber(orderNumber)
+        return paymentRepository.findByOrderNumberWithOrder(orderNumber)
                 .orElseThrow(() -> new NotFoundException("No payment found for order " + orderNumber));
     }
 

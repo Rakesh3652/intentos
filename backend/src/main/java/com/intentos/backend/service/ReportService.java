@@ -3,7 +3,6 @@ package com.intentos.backend.service;
 import com.intentos.backend.dto.ReportDto;
 import com.intentos.backend.model.CustomerOrder;
 import com.intentos.backend.model.OrderStatus;
-import com.intentos.backend.model.Payment;
 import com.intentos.backend.model.PaymentStatus;
 import com.intentos.backend.repository.CustomerOrderRepository;
 import com.intentos.backend.repository.PaymentRepository;
@@ -46,8 +45,7 @@ public class ReportService {
         LocalDateTime start = from.atStartOfDay();
         LocalDateTime end = to.atTime(LocalTime.MAX);
 
-        List<CustomerOrder> orders = orderRepository.findByCreatedAtBetween(start, end);
-        List<Payment> payments = paymentRepository.findByCreatedAtBetween(start, end);
+        List<CustomerOrder> orders = orderRepository.findByCreatedAtBetweenWithProduct(start, end);
 
         List<CustomerOrder> successful = orders.stream()
                 .filter(o -> SUCCESS_STATUSES.contains(o.getStatus()))
@@ -69,9 +67,10 @@ public class ReportService {
                         TreeMap::new,
                         Collectors.reducing(BigDecimal.ZERO, CustomerOrder::getTotalAmount, BigDecimal::add)));
 
-        Map<String, Long> failureReasons = payments.stream()
-                .filter(p -> p.getStatus() == PaymentStatus.FAILED)
-                .collect(Collectors.groupingBy(Payment::getFailureReason, TreeMap::new, Collectors.counting()));
+        Map<String, Long> failureReasons = new TreeMap<>();
+        for (Object[] row : paymentRepository.countFailureReasons(PaymentStatus.FAILED, start, end)) {
+            failureReasons.put((String) row[0], (Long) row[1]);
+        }
 
         List<String> topProducts = successful.stream()
                 .collect(Collectors.groupingBy(o -> o.getProduct().getName(), Collectors.summingInt(CustomerOrder::getQuantity)))
