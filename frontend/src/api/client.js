@@ -35,3 +35,6 @@ export const runIntent = (text, userEmail) =>
 
 export const getHistory = () =>
   api.get("/api/intent/history").then((r) => r.data);
+
+export const getPaymentByOrder = (orderNumber) =>
+  api.get(`/api/payments/order/${orderNumber}`).then((r) => r.data);

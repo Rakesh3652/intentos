@@ -26,7 +26,7 @@ export function IntentProvider({ children }) {
   const [result, setResult] = useState(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState(null);
-  const [autoFollow, setAutoFollow] = useState(false);
+  const [autoFollow, setAutoFollow] = useState(true);
   const [version, setVersion] = useState(0);
   const timers = useRef([]);
 
