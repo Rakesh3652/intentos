@@ -171,7 +171,7 @@ public class IntentService {
                     .append("\nData: ").append(data).append("\n");
         }
         try {
-            return groqClient.chat(ANSWER_PROMPT, sb.toString(), false).trim();
+            return groqClient.chatFast(ANSWER_PROMPT, sb.toString()).trim();
         } catch (Exception e) {
             return results.get(results.size() - 1).message();
         }
