@@ -90,9 +90,11 @@ public class DataSeeder implements CommandLineRunner {
             Product product = products.get(random.nextInt(products.size()));
             int quantity = 1 + random.nextInt(3);
             BigDecimal total = product.getPrice().multiply(BigDecimal.valueOf(quantity));
-            LocalDateTime createdAt = LocalDateTime.now()
-                    .minusDays(random.nextInt(60))
-                    .minusHours(random.nextInt(24));
+                        LocalDateTime createdAt = isDemoOrder
+                    ? LocalDateTime.now().minusHours(2)
+                    : LocalDateTime.now()
+                        .minusDays(random.nextInt(60))
+                        .minusHours(random.nextInt(24));
             boolean failed = isDemoOrder || random.nextInt(100) < 20;
             int reasonIndex = isDemoOrder ? 1 : random.nextInt(failureReasons.length);
 
