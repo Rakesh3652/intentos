@@ -11,6 +11,7 @@ import com.intentos.backend.repository.ActionLogRepository;
 import com.intentos.backend.repository.AppUserRepository;
 import com.intentos.backend.service.ProductService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -22,17 +23,18 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class IntentService {
 
     private static final int MAX_STEPS = 6;
-    private static final int MAX_DATA_CHARS = 1500;
+    private static final int MAX_DATA_CHARS = 1200;
 
     private static final String ANSWER_PROMPT = """
             You are IntentOS, the assistant inside the NovaMart store admin console.
             You get the user's goal and the results of the actions the app just ran.
-            Write a short, clear answer (2 to 4 sentences) for a store operator.
+            Write a short, clear answer (2 to 3 sentences) for a store operator.
             Use only facts from the results. Use ₹ for money.
             If a step was BLOCKED or FAILED, say so plainly and tell the user what they can do next.
             Plain text only, no markdown.
@@ -44,7 +46,11 @@ public class IntentService {
     private final ActionLogRepository actionLogRepository;
     private final ProductService productService;
 
+    private volatile String catalogCache;
+
     public IntentResponse handle(IntentRequest request) {
+        long started = System.currentTimeMillis();
+
         if (request.text() == null || request.text().isBlank()) {
             throw new IllegalArgumentException("Type what you want to do");
         }
@@ -52,17 +58,21 @@ public class IntentService {
                 .orElseThrow(() -> new NotFoundException("User " + request.userEmail() + " not found"));
         String intent = request.text().trim();
         String traceId = UUID.randomUUID().toString().substring(0, 8);
+        List<ActionLog> logs = new ArrayList<>();
 
         Map<String, Object> plan;
         try {
             plan = groqClient.chatJson(buildPlannerPrompt(), intent);
         } catch (Exception e) {
-            log(traceId, user, intent, 0, "plan", ActionStatus.FAILED, "Planner error: " + e.getMessage());
+            log.warn("Planner failed for trace {}: {}", traceId, e.getMessage());
+            logs.add(logEntry(traceId, user, intent, 0, "plan", ActionStatus.FAILED, "Planner error: " + e.getMessage()));
+            actionLogRepository.saveAll(logs);
             return new IntentResponse(traceId, intent, user.getName(), user.getRole(),
                     "Planner unavailable",
                     "The AI planner is not reachable right now. Please try again in a moment.",
                     null, List.of());
         }
+        long planned = System.currentTimeMillis();
 
         String summary = asText(plan.get("summary"));
         String clarification = asText(plan.get("clarification"));
@@ -70,7 +80,8 @@ public class IntentService {
 
         if (rawSteps.isEmpty()) {
             String question = clarification != null ? clarification : "Can you describe what you want to do in more detail?";
-            log(traceId, user, intent, 0, "clarify", ActionStatus.SUCCESS, question);
+            logs.add(logEntry(traceId, user, intent, 0, "clarify", ActionStatus.SUCCESS, question));
+            actionLogRepository.saveAll(logs);
             return new IntentResponse(traceId, intent, user.getName(), user.getRole(), summary, null, question, List.of());
         }
 
@@ -86,8 +97,8 @@ public class IntentService {
 
             StepResultDto result = runStep(stepNumber, actionName, args, reason, user);
             results.add(result);
-            log(traceId, user, intent, stepNumber, actionName, result.status(),
-                    "args=" + args + " | " + result.message());
+            logs.add(logEntry(traceId, user, intent, stepNumber, actionName, result.status(),
+                    "args=" + args + " | " + result.message()));
 
             if (result.status() != ActionStatus.SUCCESS) {
                 if (result.status() == ActionStatus.FAILED) {
@@ -96,8 +107,15 @@ public class IntentService {
                 break;
             }
         }
+        long executed = System.currentTimeMillis();
 
         String answer = writeAnswer(intent, results);
+        actionLogRepository.saveAll(logs);
+        long finished = System.currentTimeMillis();
+
+        log.info("Intent {} took {} ms (plan {} ms, actions {} ms, answer + save {} ms)",
+                traceId, finished - started, planned - started, executed - planned, finished - executed);
+
         return new IntentResponse(traceId, intent, user.getName(), user.getRole(),
                 summary, answer, followUpQuestion, results);
     }
@@ -127,11 +145,16 @@ public class IntentService {
         }
     }
 
-    private String buildPlannerPrompt() {
-        String catalog = productService.getProducts(null, null).stream()
-                .map(p -> p.id() + ": " + p.name() + " (" + p.category() + ", ₹" + p.price() + ")")
-                .collect(Collectors.joining("\n"));
+    private String catalog() {
+        if (catalogCache == null) {
+            catalogCache = productService.getProducts(null, null).stream()
+                    .map(p -> p.id() + ": " + p.name() + " (" + p.category() + ", ₹" + p.price() + ")")
+                    .collect(Collectors.joining("\n"));
+        }
+        return catalogCache;
+    }
 
+    private String buildPlannerPrompt() {
         return """
                 You are the planner inside IntentOS, the admin console of NovaMart, an online electronics store.
                 Turn the user's goal into a short list of app actions that the app will run in order.
@@ -153,7 +176,7 @@ public class IntentService {
 
                 Reply with JSON only, in exactly this shape:
                 {"summary": "one line describing the plan", "clarification": null, "steps": [{"action": "getOrder", "args": {"orderNumber": 1042}, "reason": "short reason"}]}
-                """.formatted(actionRegistry.describeForPrompt(), catalog, LocalDate.now());
+                """.formatted(actionRegistry.describeForPrompt(), catalog(), LocalDate.now());
     }
 
     private String writeAnswer(String intent, List<StepResultDto> results) {
@@ -173,13 +196,14 @@ public class IntentService {
         try {
             return groqClient.chatFast(ANSWER_PROMPT, sb.toString()).trim();
         } catch (Exception e) {
+            log.warn("Answer writer failed: {}", e.getMessage());
             return results.get(results.size() - 1).message();
         }
     }
 
-    private void log(String traceId, AppUser user, String intent, int stepNumber,
-                     String actionName, ActionStatus status, String details) {
-        actionLogRepository.save(ActionLog.builder()
+    private ActionLog logEntry(String traceId, AppUser user, String intent, int stepNumber,
+                               String actionName, ActionStatus status, String details) {
+        return ActionLog.builder()
                 .traceId(traceId)
                 .userName(user.getName())
                 .userRole(user.getRole())
@@ -189,7 +213,7 @@ public class IntentService {
                 .status(status)
                 .details(details)
                 .createdAt(LocalDateTime.now())
-                .build());
+                .build();
     }
 
     private static String asText(Object value) {

@@ -6,6 +6,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Duration;
 import java.util.HashMap;
@@ -35,7 +36,13 @@ public class GroqClient {
     }
 
     public Map<String, Object> chatJson(String systemPrompt, String userMessage) {
-        String content = call(model, systemPrompt, userMessage, true, 800).trim();
+        String content;
+        try {
+            content = call(model, systemPrompt, userMessage, true, 2000);
+        } catch (Exception primaryError) {
+            content = call(answerModel, systemPrompt, userMessage, true, 2000);
+        }
+        content = content.trim();
         if (content.startsWith("```")) {
             content = content.replaceAll("^```(json)?", "").replaceAll("```$", "").trim();
         }
@@ -43,7 +50,7 @@ public class GroqClient {
     }
 
     public String chatFast(String systemPrompt, String userMessage) {
-        return call(answerModel, systemPrompt, userMessage, false, 220);
+        return call(answerModel, systemPrompt, userMessage, false, 800);
     }
 
     @SuppressWarnings("unchecked")
@@ -51,7 +58,7 @@ public class GroqClient {
         Map<String, Object> body = new HashMap<>();
         body.put("model", modelName);
         body.put("temperature", 0.1);
-        body.put("max_tokens", maxTokens);
+        body.put("max_completion_tokens", maxTokens);
         body.put("messages", List.of(
                 Map.of("role", "system", "content", systemPrompt),
                 Map.of("role", "user", "content", userMessage)
@@ -59,19 +66,32 @@ public class GroqClient {
         if (jsonMode) {
             body.put("response_format", Map.of("type", "json_object"));
         }
+        if (modelName.startsWith("openai/gpt-oss")) {
+            body.put("reasoning_effort", "low");
+        }
 
-        Map<String, Object> response = restClient.post()
-                .uri("/chat/completions")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(body)
-                .retrieve()
-                .body(Map.class);
+        Map<String, Object> response;
+        try {
+            response = restClient.post()
+                    .uri("/chat/completions")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(Map.class);
+        } catch (RestClientResponseException e) {
+            throw new IllegalStateException("Groq " + e.getStatusCode().value() + " for " + modelName
+                    + ": " + e.getResponseBodyAsString());
+        }
 
         if (response == null || response.get("choices") == null) {
             throw new IllegalStateException("Empty response from Groq");
         }
         List<Map<String, Object>> choices = (List<Map<String, Object>>) response.get("choices");
         Map<String, Object> message = (Map<String, Object>) choices.get(0).get("message");
-        return String.valueOf(message.get("content"));
+        Object content = message.get("content");
+        if (content == null || content.toString().isBlank()) {
+            throw new IllegalStateException("Groq returned no content for " + modelName);
+        }
+        return content.toString();
     }
 }
