@@ -150,7 +150,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173.
+Open http://localhost:5173 (or just use the live app: https://intentos-tawny.vercel.app).
 
 ## Design decisions
 
